@@ -19,18 +19,19 @@
 
 | 场景 | `C=1` 单流中位数 | `C=1` 峰值 / E2E | `C=4` 聚合中位数 | `C=4` E2E 聚合 |
 | :--- | :---: | :---: | :---: | :---: |
-| **Code (`T=0.0`)** | **`481.6 tok/s`** | 峰值 `487.2` / E2E `411.6` | **`1,271.9 tok/s`** | `1,019.1 tok/s` |
-| **JSON (`T=0.0`)** | **`443.2 tok/s`** | — | **`1,244.9 tok/s`** | `984.2 tok/s` |
-| **中文思考 (`T=0.6`, `effort=high`)** | **`215.9 tok/s`** | 峰值 `228.2` | **`596.9 tok/s`** | `529.3 tok/s` |
-| **英文散文 (`T=0.6`)** | **`189.4 tok/s`** | — | **`491.4 tok/s`** | `448.5 tok/s` |
+| **Code (`T=0.0`)** | **`481.3 tok/s`** | 峰值 `485.8` / E2E `409.2` | **`1,285.3 tok/s`** | `1,005.1 tok/s` |
+| **JSON (`T=0.0`)** | **`444.7 tok/s`** | 峰值 `459.9` / E2E `380.6` | **`1,244.0 tok/s`** | `981.4 tok/s` |
+| **中文思考 (`T=0.6`, `effort=high`)** | **`208.1 tok/s`** | 峰值 `243.6` / E2E `193.6` | **`563.2 tok/s`** | `458.2 tok/s` |
+| **英文散文 (`T=0.6`)** | **`185.7 tok/s`** | E2E `174.2` | **`506.0 tok/s`** | `437.7 tok/s` |
 
 ### Cold Prefill（冷读入）与原生 Vision
 
 | 测试项 | 实测耗时 | 吞吐 / 准确性 | 5 Hz 最低剩余显存 | OOM / 抢占 |
 | :--- | :---: | :--- | :---: | :---: |
-| **`122K` 冷预填**（`109,021` uncached） | `12.331 s` | **`8,841 tok/s`** | `144 MiB` | `0 / 0` |
+| **`62K` 冷预填**（`54,021` uncached） | `6.789 s` | **`7,957 tok/s`** | — | `0 / 0` |
+| **`122K` 冷预填**（`109,021` uncached） | `12.395 s` | **`8,796 tok/s`** | `144 MiB` | `0 / 0` |
 | **`182K` 冷预填 + 大海捞针**（`182,108` uncached） | `21.052 s` | **`8,651 tok/s`**，精确命中 `True` | `106 MiB` | `0 / 0` |
-| **原生 Vision OCR**（PNG 文本识别） | `0.404 s` | 精确逐字识别 `True` | `106 MiB` | `0 / 0` |
+| **原生 Vision OCR**（PNG 文本识别） | `0.373 s` | 精确逐字识别 `True` | `106 MiB` | `0 / 0` |
 
 ---
 
@@ -131,12 +132,13 @@
 
 - **Measured Rig**: `8× NVIDIA A100-SXM4-40GB` (NVSwitch NV12, `1410 MHz`), `DeepSeek-V4.1-Flash-1214` native MXFP4+MXFP8 weights, `TP=8 EP=8 DP=1`, Vision enabled, `DSpark K=5` probabilistic, `nvfp4_ds_mla` (`341,420` physical KV tokens = `1.30× 256K`), `0` OOM, `0` preemptions.
 - **Decode medians (`benchmarks/bench_suite.py`, Anthropic SSE, unique nonce per run)**:
-  - Code (`T=0.0`): `C=1` **`481.6 tok/s`** (peak `487.2`), `C=4` **`1,271.9 tok/s`**
-  - JSON (`T=0.0`): `C=1` **`443.2 tok/s`**, `C=4` **`1,244.9 tok/s`**
-  - Chinese Thinking (`T=0.6`, `effort=high`): `C=1` **`215.9 tok/s`** (peak `228.2`), `C=4` **`596.9 tok/s`**
-  - Prose (`T=0.6`): `C=1` **`189.4 tok/s`**, `C=4` **`491.4 tok/s`**
+  - Code (`T=0.0`): `C=1` **`481.3 tok/s`** (peak `485.8`), `C=4` **`1,285.3 tok/s`**
+  - JSON (`T=0.0`): `C=1` **`444.7 tok/s`** (peak `459.9`), `C=4` **`1,244.0 tok/s`**
+  - Chinese Thinking (`T=0.6`, `effort=high`): `C=1` **`208.1 tok/s`** (peak `243.6`), `C=4` **`563.2 tok/s`**
+  - Prose (`T=0.6`): `C=1` **`185.7 tok/s`**, `C=4` **`506.0 tok/s`**
 - **Cold Prefill (`cache_read_input_tokens == 0`) & Vision**:
-  - `122K` (`109,021` uncached): **`12.331 s` (`8,841 tok/s`)**, 5 Hz `min_free = 144 MiB`
+  - `62K` (`54,021` uncached): **`6.789 s` (`7,957 tok/s`)**
+  - `122K` (`109,021` uncached): **`12.395 s` (`8,796 tok/s`)**, 5 Hz `min_free = 144 MiB`
   - `182K` (`182,108` uncached) + Needle: **`21.052 s` (`8,651 tok/s`)**, exact match `True`, 5 Hz `min_free = 106 MiB`
-  - Native Vision OCR: **`0.404 s`**, exact match `True`
+  - Native Vision OCR: **`0.373 s`**, exact match `True`
 - **Empirical warning**: Avoid `LONG_PREFILL_THRESHOLD=512` on 384-expert MoE — it starves experts (`8` tokens/expert) and slowed 30K prefill **`2.8×`** (`3.75 s → 10.57 s`). Keep `LONG_PREFILL_THRESHOLD=0` and `MAX_BATCHED_TOKENS=1536`.

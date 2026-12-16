@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ds-v41-1214-sm80"
+version = "0.2.0"
+description = "Lossless SM80 (A100 / A800 / CMP 170HX) serving stack, Triton kernels, overlays, and topology orchestrator for DeepSeek-V4.1-Flash-1214"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+vision-test = ["pillow>=10.0"]
+
+[project.scripts]
+ds-sm80 = "ds_sm80.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ds_sm80*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

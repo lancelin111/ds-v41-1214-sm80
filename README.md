@@ -5,30 +5,46 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/lancelin111/ds-v41-1214-sm80/actions/workflows/ci.yml"><img src="https://github.com/lancelin111/ds-v41-1214-sm80/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Model-DeepSeek--V4.1--Flash--1214-blue" alt="Model">
+  <img src="https://img.shields.io/badge/Arch-SM80%20(A100%20%2F%20A800%20%2F%20CMP%20170HX)-76B900" alt="SM80">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-lightgrey" alt="License"></a>
+</p>
+
+<p align="center">
   <b>在 SM80 老显卡上满血运行 DeepSeek-V4.1-Flash-1214</b><br/>
-  NVIDIA A100 / A800 / CMP 170HX · 256K 上下文 · 原生看图 · Claude Code 免代理直连 · Apache-2.0
+  NVIDIA A100 / A800 / CMP 170HX · 256K 上下文 · 原生看图 · Claude Code 免代理直连
+</p>
+
+<p align="center">
+  <img src="docs/media/benchmark-overview.png" width="900" alt="DeepSeek-V4.1-Flash-1214 在 8×A100-40GB 上的实测吞吐与显存回收总览">
 </p>
 
 **ds-v41-1214-sm80** 让手头有 **A100-40GB、A800 或 CMP 170HX** 等 NVIDIA SM80 显卡的机器，也能不降精度、不阉割功能地跑起 **[DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai)**：保留原生 MXFP4+MXFP8 权重、原生视觉看图、DSpark 投机加速和 256K 超长上下文，直接给 Claude Code、Cursor、Codex 或你自己的应用提供 OpenAI 与 Anthropic 双协议接口。
 
 ## 速度有多快？
 
-以下是在 **8× A100-SXM4-40GB（NVSwitch）** 上全量开齐原生看图 + DSpark 投机加速 + 256K 上下文（可用 KV 池 `341,420 tokens`）的实测结果：
+以下是在 **8× A100-SXM4-40GB（NVSwitch）** 上全量开齐原生看图 + DSpark `K=5` 完整概率投机加速 + 256K 上下文（可用物理 KV 池 `341,420 tokens`）的现场实测结果：
 
 - **写回答：** 模型往外吐字的速度。日常阅读大概每秒 15–20 个 token，写代码刷屏能到近 500 个 token/s。
-- **读提示：** 从零读入一整份超长代码库或文档的速度（未命中缓存的冷启动实测）。
+- **读提示：** 从零读入一整份超长代码库或文档的速度（严格校验 `cached=0` 冷启动）。
 
-| 场景 | 单人写回答 (`C=1`) | 4 人同时写回答 (`C=4` 总计) | 说明 |
-| :--- | ---: | ---: | :--- |
-| **写代码** | **481.6 tokens/s** *(峰值 487)* | **1,271.9 tokens/s** | `T=0.0`，整模块生成 |
-| **输出大段 JSON** | **443.2 tokens/s** | **1,244.9 tokens/s** | `T=0.0`，结构化数据 |
-| **中文深度思考** | **215.9 tokens/s** *(峰值 228)* | **596.9 tokens/s** | `T=0.6`，完整 `<think>` + 概率采样 |
-| **长文/散文写作** | **189.4 tokens/s** | **491.4 tokens/s** | `T=0.6`，高随机度文本 |
+| 场景 | 单人写回答 (`C=1`) | 4 人同时写回答 (`C=4` 总计) | DSpark 平均命中长度 |
+| :--- | ---: | ---: | ---: |
+| **写代码 (`T=0.0`)** | **481.3 tokens/s** *(峰值 485.8)* | **1,285.3 tokens/s** | `5.22 tokens/步` |
+| **输出大段 JSON (`T=0.0`)** | **444.7 tokens/s** *(峰值 459.9)* | **1,244.0 tokens/s** | `5.04–5.15 tokens/步` |
+| **中文深度思考 (`T=0.6`)** | **208.1 tokens/s** *(峰值 243.6)* | **563.2 tokens/s** | `2.23–2.28 tokens/步` |
+| **长文/散文写作 (`T=0.6`)** | **185.7 tokens/s** | **506.0 tokens/s** | `1.99–2.00 tokens/步` |
 
-- **读提示（冷启动，0 缓存）：** 读入 `122K` 耗时 **`12.3 秒`（8,841 tokens/s）**；读入 `182K` 耗时 **`21.1 秒`（8,651 tokens/s）**，大海捞针精确命中。多轮对话命中前缀缓存后只需几百毫秒。
-- **看图片（原生 OCR）：** 单张图片约 **`0.40 秒`**，平时纯文本聊天不占显存、不掉速。
+- **读提示（冷启动，0 缓存）：** `62K` 耗时 **`6.8 秒`（7,957 tokens/s）**；`122K` 耗时 **`12.4 秒`（8,796 tokens/s）**；`182K` 耗时 **`21.1 秒`（8,651 tokens/s）** 且大海捞针精确命中。多轮对话命中前缀缓存后只需几百毫秒。
+- **看图片（原生 OCR）：** 单张图片 **`0.37 秒`**，平时纯文本聊天不占显存、不掉速。
 
-完整测试条件、各档位与显存记录见 [docs/DETAILS.md](docs/DETAILS.md#实测数据与口径)。
+<p align="center">
+  <img src="docs/media/live-benchmark-terminal.png" width="900" alt="端到端冒烟测试与多场景实时跑分终端输出截图"><br/>
+  <sub>实测终端完整输出：鉴权校验、Anthropic SSE (<code>effort=medium</code>)、原生 Vision OCR、84K 大海捞针、4 场景 <code>C=1/C=4</code> 解码与冷预填（<code>preemptions: 0.0</code>）</sub>
+</p>
+
+完整测试口径与显存记录见 [docs/DETAILS.md](docs/DETAILS.md#实测数据与口径)。
 
 ## 你需要什么
 
@@ -36,10 +52,10 @@
 | :--- | :--- |
 | **显卡** | NVIDIA **SM80** 显卡，总显存建议 **256–320 GB 及以上**。例如 **8× A100 / A800 40GB**、**8× CMP 170HX 40G+** 或 **4× CMP 170HX 64G/80G**、**4× A100 80GB**。 |
 | **内存** | 建议 **256 GB 或以上**（用来存放 Engram 词表、待命的视觉编码器和锁页查表）。 |
-| **系统与环境** | Linux x86_64、NVIDIA 驱动 **535 及以上**、Docker + NVIDIA Container Toolkit。 |
+| **系统与环境** | Linux x86_64、NVIDIA 驱动 **535 及以上**、Docker + NVIDIA Container Toolkit、Python 3.10+。 |
 | **模型文件** | 本机下载好的 **DeepSeek-V4.1-Flash-1214** 原生 48 分片权重目录（不需二次量化）。 |
 
-不同显卡（NVSwitch vs PCIe、A100 vs CMP 170HX 4 卡/8 卡）的详细说明与差异见 [docs/HARDWARE.md](docs/HARDWARE.md)。
+不同显卡（NVSwitch vs PCIe、A100 vs CMP 170HX 4 卡/8 卡）的差异与调优见 [docs/HARDWARE.md](docs/HARDWARE.md)。
 
 ## 安装与启动
 
@@ -63,7 +79,7 @@ git clone https://github.com/lancelin111/ds-v41-1214-sm80.git
 cd ds-v41-1214-sm80
 ```
 
-先做一次硬件预检，确认显卡和模型分片都没问题：
+先做一次硬件预检（或者使用零依赖 Python CLI `python3 -m ds_sm80 doctor --json`）：
 
 ```bash
 ./setup.sh --check --model-dir /models/DeepSeek-V4.1-Flash-1214
@@ -75,26 +91,27 @@ cd ds-v41-1214-sm80
 ./setup.sh --model-dir /models/DeepSeek-V4.1-Flash-1214
 ```
 
-想跳过交互直接按默认拉起，加 `--yes` 即可：
+想先预览完整的 `docker run` 命令而不实际启动，或跳过交互直接拉起：
 
 ```bash
+python3 -m ds_sm80 serve --model-dir /models/DeepSeek-V4.1-Flash-1214 --dry-run
 ./setup.sh --model-dir /models/DeepSeek-V4.1-Flash-1214 --api-key "sk-your-key" --yes
 ```
 
-> **第一次启动会需要几分钟：** 程序会先从基础镜像自动生成并校验只读覆盖文件，再把模型加载进显存并编译 CUDA Graph。之后重启会快很多。
+> **第一次启动会需要 2–4 分钟：** 程序会从基础镜像自动生成并校验只读覆盖文件，再把模型加载进显存并编译 CUDA Graph。之后重启会快很多。
 
-用完想停机，运行 `bash scripts/stop.sh`。验证服务是否健康并跑测速：
+日常运维、查实时指标（KV 占用、DSpark 命中率、缓存命中率）与跑分：
 
 ```bash
-./bench.sh --base-url http://127.0.0.1:8005 --api-key "sk-your-key"         # 快速冒烟（鉴权/流式/看图/大海捞针）
-./bench.sh --full --base-url http://127.0.0.1:8005 --api-key "sk-your-key"  # 完整 C=1/C=4 + 122K 压测
+python3 -m ds_sm80 status --base-url http://127.0.0.1:8005 --api-key "sk-your-key"
+./bench.sh --base-url http://127.0.0.1:8005 --api-key "sk-your-key"        # 快速冒烟
+./bench.sh --full --base-url http://127.0.0.1:8005 --api-key "sk-your-key" # 完整压测
+bash scripts/stop.sh                                                       # 优雅停机
 ```
 
-Docker Compose 部署与跨网段 Nginx SSE 反代模板见 [deploy/](deploy/)。
+Docker Compose 与跨网段 Nginx SSE 零缓冲反代模板见 [deploy/](deploy/)。
 
 ## 该选哪种模式？
-
-默认启动即最推荐的 **多模态 256K 模式**。如果有特殊偏好，启动时换个参数即可：
 
 | 你的需求 | 启动参数 | 说明 |
 | :--- | :--- | :--- |
@@ -120,54 +137,47 @@ Docker Compose 部署与跨网段 Nginx SSE 反代模板见 [deploy/](deploy/)�
   - **`DeepSeek-V4.1-Flash-Fast`**（别名 `claude-haiku-4-5-20251001`）：共享同一份权重和 KV 池（**0 额外显存**），自动跳过冗长 `<think>`，专门给 Claude Code 并行扫仓库、读文件，响应飞快。
 - **OpenAI 兼容应用（Cursor / Cline / 自研代码）：** Base URL 填 `http://127.0.0.1:8005/v1`，鉴权头用 `Authorization: Bearer <key>`。
 - **思考强度：** 原生支持 `minimal`、`low`、`medium`、`high`、`xhigh`、`max`，Claude Code 默认的 `medium` 直接可用不报 400。
-- **跨网段访问：** 如果 GPU 机器不在办公网段，把 [deploy/nginx-reverse-proxy.conf.example](deploy/nginx-reverse-proxy.conf.example) 放到有公网/办公网出口的跳板机上中转即可（已关闭缓冲、支持 256 MB 贴图与长流式超时）。
+- **跨网段访问：** 如 GPU 机器不在办公网段，套用 [deploy/nginx-reverse-proxy.conf.example](deploy/nginx-reverse-proxy.conf.example) 在跳板机中转即可（关闭 SSE 缓冲、放行 256 MB 贴图与长超时）。
 
-## 出问题了？
+## 代码结构与核心模块
 
-- **启动提示 GPU 被占用：** 启动脚本默认保护正在跑任务的其他容器/进程；先停掉旧服务，或者用 `GPU_DEVICES='device=0,1,2,3'` 指定空闲卡。
-- **CMP 170HX / PCIe 机器卡在通信或报错：** 确认启动时使用了 `--interconnect pcie`（关闭 NVSwitch P2P 直连）。
-- **第一次启动等了两三分钟没响应：** 正常现象。执行 `docker logs -f ds-v41-1214-sm80` 可以实时看到权重加载与 CUDA Graph 编译进度。
-- **长上下文输入报错超过长度：** 默认开到 256K；若选了 `fp8_ds_mla` 请配合 `--context 131072`。
+整个项目采用纯 Python 标准库（零第三方运行依赖）分域组织，每个底层改造都可独立审阅与单元测试：
 
-更多报错与解决办法见 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
+```text
+ds-v41-1214-sm80/
+├── ds_sm80/                       # 核心控制面、算子与分域覆盖包（支持 python3 -m ds_sm80）
+│   ├── kernels/
+│   │   └── mxfp8_unpack.py        # SM80 单遍合并访存位运算 Triton 反量化核 + 0-ULP 数学参考实现
+│   ├── patches/
+│   │   ├── memory.py              # 显存治理：单份 MXFP8、24MB 流式视觉、UVA 查表、微切块与工作区修正
+│   │   ├── ampere_kernels.py      # SM80 快路径：wo_a 融合 GEMV、EP8 Lamport P2P、纯文本 CED 剪枝
+│   │   ├── dspark_spec.py         # 投机解码：DSpark 去占位、TP8 main_proj、SM80 ShardedMarkovSampling
+│   │   ├── protocol.py            # 协议层：双鉴权头、minimal/medium 思考档位、-Fast 零显存路由
+│   │   └── registry.py            # 声明式覆盖注册表、py_compile 语法校验与 SHA256 清单
+│   ├── topology.py                # GPU / NVLink / PCIe (CMP 170HX) 拓扑探测与准入推荐引擎
+│   ├── profiles.py                # 声明式运行档位与确定性 Docker/vLLM 命令生成器
+│   └── cli.py                     # 统一 CLI（doctor / build-overlays / list-overlays / serve / status / stop）
+├── tests/                         # 20 项自动化单测（256 全码表 0-ULP 精度、覆盖编译、170HX/A100 拓扑、协议）
+├── benchmarks/                    # 端到端冒烟与多场景 C=1/C=4 + 冷预填压测套件
+├── deploy/                        # Docker Compose、SSE 零缓冲 Nginx 反代与 Claude Code 配置模板
+├── docs/                          # 分层文档（AI_SETUP / HOW_IT_WORKS / HARDWARE / DETAILS / TROUBLESHOOTING）
+├── setup.sh / bench.sh            # 根目录友好入口
+└── scripts/                       # 底层 launcher、预检与停机脚本
+```
+
+本地跑一遍全套单元测试（无需 GPU）：
+
+```bash
+pip install -e ".[dev]"
+pytest -v
+```
 
 ## 它是怎么工作的？
 
-DeepSeek-V4.1-Flash-1214 原本面向 80GB–192GB 显存的新一代服务器。要在每张只有 40GB 的 SM80 卡上既装得下、又跑得快，核心思路和整理一个小工作台一样——**只把每一步高频要用的核心放在紧巴巴的显存里，其余按需协作**：
-
-```mermaid
-flowchart LR
-    subgraph RAM["主机内存 (台面外的储藏柜)"]
-        ENG["Engram 知识表"]
-        VIT["视觉编码器 (平时待命)"]
-        UVA["低频查表 (词表 / 草稿表)"]
-    end
-
-    subgraph GPU["8x SM80 显存 (紧巴巴的核心工作台)"]
-        W["单份紧致权重 (不存双份)"]
-        DEC["写回答: 直接算 FP8 + 分片投机猜词"]
-        PRE["读提示: 现场极速解包给 Tensor Core"]
-        VBLK["看图临时区 (每次仅搬 24 MB)"]
-        KV["256K 对话记忆池 (341K KV)"]
-    end
-
-    VIT -. "有图才逐块搬上卡" .-> VBLK
-    UVA -- "PCIe 直接按行查" --> W
-    ENG --> W
-    W --> DEC
-    W --> PRE
-    DEC <--> KV
-    PRE --> KV
-```
-
-- **一份权重两用，不再存双份：** 默认方式为了迁就老显卡，会在显存里同时存一份 FP8（写回答用）和一份 BF16（读提示用）。我们只留一份紧致 FP8：写回答直接算，读提示现场极速位运算解包、算完即释放，一下腾出 `~2.4 GB/卡`。
-- **平时不看图，就不占显存：** 视觉编码器平时躺在主机内存里；真发图片进来时，每次只搬一个 `24 MB` 的小块上卡算完就撤。纯文本对话 0 显存占用、0 速度损失。
-- **先猜，再检查（DSpark `K=5`）：** 内置小草稿头每步先猜后面 5 个词，主模型一次并行验收，**答案和分布与原版完全一致**。我们为 SM80 解锁了分片马尔可夫采样与单组输出投影的高速路径，并把 8 卡重复存放的辅助矩阵切开共享，让 A100 的带宽和 600 GB/s NVSwitch 真正跑满。
-
-想看“大白话 + 技术术语”的双层原理讲解，读 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)；想查完整显存账本和所有开关参数，读 [docs/DETAILS.md](docs/DETAILS.md)。
+想看“大白话 + 技术术语”的双层原理讲解，读 [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)；想查完整 40GB 显存账本与全部可调开关，读 [docs/DETAILS.md](docs/DETAILS.md)；遇到启动或 CMP 170HX 排错，读 [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)。
 
 ## 致谢与许可证
 
 - 模型：[DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai)（DeepSeek-AI），模型权重不包含在本仓库内，请遵守其原始许可。
 - 推理底座：[vLLM](https://github.com/vllm-project/vllm) 与 [`lazymio/vllm-backport:latest-sm80`](https://hub.docker.com/r/lazymio/vllm-backport)。
-- 本仓库脚本与文档以 [Apache-2.0](LICENSE) 许可证开源。
+- 本仓库代码与文档以 [Apache-2.0](LICENSE) 许可证开源。

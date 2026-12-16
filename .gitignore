@@ -1,7 +1,7 @@
 # Runtime & generated artifacts
 .work/
-patches/
-state/
+/patches/
+/state/
 *.orig
 *.log
 *.pid

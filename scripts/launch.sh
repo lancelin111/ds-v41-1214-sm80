@@ -126,7 +126,7 @@ fi
 mkdir -p "${PATCH_DIR}" "${STATE_DIR}/cache/hf" "${STATE_DIR}/cache/triton" "${STATE_DIR}/cache/inductor"
 
 # 3. Auto-build / verify read-only SM80 overlays against the base image
-BUILDER_SHA="$(sha256sum "${SCRIPT_DIR}/build_patches.py" | awk '{print $1}')"
+BUILDER_SHA="$(PYTHONPATH="${REPO_ROOT}" python3 -c 'from ds_sm80.patches.registry import compute_sources_fingerprint; print(compute_sources_fingerprint())')"
 NEED_BUILD="${FORCE_REBUILD_PATCHES}"
 if [[ ! -f "${PATCH_DIR}/manifest.json" ]]; then
   NEED_BUILD=1
@@ -140,11 +140,12 @@ if [[ "${NEED_BUILD}" == "1" ]]; then
     --security-opt seccomp=unconfined \
     --security-opt label=disable \
     --entrypoint /usr/bin/python3 \
-    -v "${SCRIPT_DIR}/build_patches.py:/build_patches.py:ro" \
+    -e PYTHONPATH=/src \
+    -v "${REPO_ROOT}:/src:ro" \
     -v "${PATCH_DIR}:/out" \
-    "${IMAGE}" /build_patches.py --out-dir /out
+    "${IMAGE}" -m ds_sm80 build-overlays --out-dir /out
 else
-  echo "[INFO] Reusing verified SM80 overlays in ${PATCH_DIR} (builder sha256 matches)."
+  echo "[INFO] Reusing verified SM80 overlays in ${PATCH_DIR} (source fingerprint matches)."
 fi
 
 # 4. Safe host-level SM80 tuning (best-effort; skipped gracefully on cards/drivers that disallow clock lock)

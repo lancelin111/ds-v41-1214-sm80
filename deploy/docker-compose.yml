@@ -2,10 +2,9 @@
 #
 # Step 1: Build the read-only SM80 overlays once:
 #   mkdir -p .work/patches .work/state/cache/{hf,triton,inductor}
-#   docker run --rm --entrypoint /usr/bin/python3 \
-#     -v "$(pwd)/scripts/build_patches.py:/build_patches.py:ro" \
-#     -v "$(pwd)/.work/patches:/out" \
-#     lazymio/vllm-backport:latest-sm80 /build_patches.py --out-dir /out
+#   docker run --rm --entrypoint /usr/bin/python3 -e PYTHONPATH=/src \
+#     -v "$(pwd):/src:ro" -v "$(pwd)/.work/patches:/out" \
+#     lazymio/vllm-backport:latest-sm80 -m ds_sm80 build-overlays --out-dir /out
 #
 # Step 2: Launch:
 #   MODEL_DIR=/models/DeepSeek-V4.1-Flash API_KEY=sk-your-key docker compose -f deploy/docker-compose.yml up -d

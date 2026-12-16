@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dev dependencies
+        run: pip install -e ".[dev]"
+      - name: Run unit tests
+        run: pytest -v
+      - name: Shell syntax check
+        run: |
+          for f in setup.sh bench.sh scripts/*.sh; do
+            bash -n "$f"
+          done
+          ./setup.sh --help >/dev/null
+      - name: Verify CLI & Markdown links
+        run: |
+          ds-sm80 list-overlays
+          python3 -c '
+          import pathlib, re, sys
+          repo = pathlib.Path(".")
+          link_re = re.compile(r"\]\(([^)#]+)(?:#[^)]*)?\)|href=\"([^\"#]+)(?:#[^\"]*)?\"")
+          broken = []
+          for md in repo.rglob("*.md"):
+              txt = md.read_text(encoding="utf-8")
+              for m in link_re.finditer(txt):
+                  t = m.group(1) or m.group(2)
+                  if not t or t.startswith(("http://", "https://", "mailto:")):
+                      continue
+                  if not (md.parent / t).resolve().exists():
+                      broken.append((str(md), t))
+          if broken:
+              print("Broken links:", broken)
+              sys.exit(1)
+          print("All relative Markdown links verified.")
+          '

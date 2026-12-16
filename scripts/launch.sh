@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Turnkey 8x NVIDIA A100-SXM4-40GB NV12 launcher for DeepSeek-V4.1-Flash (v18c Champion Stack)
+# Turnkey 8x NVIDIA A100-SXM4-40GB NVSwitch launcher for DeepSeek-V4.1-Flash
 #
 # Features:
-#   - 19 lossless SM80 overlay patches auto-built & SHA256-verified from the base image
+#   - Declarative read-only SM80 40GB overlays auto-built & SHA256-verified from the base image
 #   - Native MXFP4 (MoE) + MXFP8 (Dense/Attn) + BF16 (ViT/Router) weights (zero extra weight quant)
 #   - 256K max context (341K physical KV pool via nvfp4_ds_mla) + 24 MiB streaming Native Vision
 #   - DSpark K=5 speculative decoding with SM80 CuTe DSL ShardedMarkovSampling (full probabilistic)
@@ -37,7 +37,7 @@ RESTART_POLICY="${RESTART_POLICY:-unless-stopped}"
 #   - DeepSeek-V4.1-Flash-Fast / claude-haiku-4-5-20251001      : auto non-thinking fast Explore
 SERVED_MODEL_NAMES="${SERVED_MODEL_NAMES:-DeepSeek-V4.1-Flash DeepSeek-V4.1-Flash-Fast claude-opus-4-6 claude-sonnet-4-6 claude-haiku-4-5-20251001}"
 
-# v18c Verified Champion Defaults for 8x A100-SXM4-40GB NV12
+# Verified 8x A100-SXM4-40GB NVSwitch Defaults
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
 MAX_BATCHED_TOKENS="${MAX_BATCHED_TOKENS:-1536}"
@@ -57,7 +57,7 @@ NCCL_BUFFSIZE="${NCCL_BUFFSIZE:-524288}"
 TUNE_HOST="${TUNE_HOST:-1}"                       # Lock A100 clocks to 1410 MHz & set THP madvise
 FORCE_REBUILD_PATCHES="${FORCE_REBUILD_PATCHES:-0}"
 
-# 40GB Extreme Patch Feature Flags (all enabled in v18c)
+# 40GB SM80 Lossless Optimization Flags
 ZERO_COPY_GEMV="${ZERO_COPY_GEMV:-1}"
 TRITON_UNPACK="${TRITON_UNPACK:-1}"
 SKIP_TAIL_TEXT="${SKIP_TAIL_TEXT:-1}"
@@ -106,7 +106,7 @@ fi
 
 mkdir -p "${PATCH_DIR}" "${STATE_DIR}/cache/hf" "${STATE_DIR}/cache/triton" "${STATE_DIR}/cache/inductor"
 
-# 3. Auto-build / verify the 19 lossless overlay patches against the base image
+# 3. Auto-build / verify read-only SM80 40GB overlays against the base image
 BUILDER_SHA="$(sha256sum "${SCRIPT_DIR}/build_patches.py" | awk '{print $1}')"
 NEED_BUILD="${FORCE_REBUILD_PATCHES}"
 if [[ ! -f "${PATCH_DIR}/manifest.json" ]]; then
@@ -116,7 +116,7 @@ elif ! grep -q "\"builder_sha256\": \"${BUILDER_SHA}\"" "${PATCH_DIR}/manifest.j
 fi
 
 if [[ "${NEED_BUILD}" == "1" ]]; then
-  echo "[INFO] Building & verifying 19 lossless 40GB SM80 overlay patches from ${IMAGE}..."
+  echo "[INFO] Building & verifying lossless 40GB SM80 overlays from ${IMAGE}..."
   docker run --rm \
     --security-opt seccomp=unconfined \
     --security-opt label=disable \
@@ -125,7 +125,7 @@ if [[ "${NEED_BUILD}" == "1" ]]; then
     -v "${PATCH_DIR}:/out" \
     "${IMAGE}" /build_patches.py --out-dir /out
 else
-  echo "[INFO] Reusing verified 19-patch overlay in ${PATCH_DIR} (builder sha256 matches)."
+  echo "[INFO] Reusing verified SM80 40GB overlays in ${PATCH_DIR} (builder sha256 matches)."
 fi
 
 # 4. Safe host-level SM80 tuning (optional, best-effort)

@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Generate the 19 lossless 40GB SM80 overlay patches for DeepSeek-V4.1-Flash.
+"""Generate lossless 40GB SM80 read-only overlays for DeepSeek-V4.1-Flash.
 
 This script runs inside the base container image (`lazymio/vllm-backport:latest-sm80`)
-to extract the upstream vLLM source files, apply 19 verified lossless patches for
-8x NVIDIA A100-SXM4-40GB NV12 serving (256K context + Native Vision + DSpark K=5
-with SM80 ShardedMarkovSampling + Claude Code dual-protocol support), syntax-check
-every patched file, and emit a SHA256 manifest.
+to extract upstream vLLM source files, apply lossless memory-layout, Ampere kernel,
+DSpark ShardedMarkov, and dual-protocol overlays for 8x NVIDIA A100-SXM4-40GB
+serving, syntax-check every generated file, and emit a SHA256 manifest.
 
 Usage (normally invoked automatically by `scripts/launch.sh`):
     docker run --rm --entrypoint /usr/bin/python3 \
@@ -1346,7 +1345,7 @@ KV_CACHE_MARGIN_FRACTION = float(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Build 19 lossless 40GB SM80 overlay patches for DeepSeek-V4.1-Flash"
+        description="Build lossless 40GB SM80 overlays for DeepSeek-V4.1-Flash"
     )
     parser.add_argument(
         "--out-dir",

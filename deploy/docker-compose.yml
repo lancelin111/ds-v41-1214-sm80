@@ -1,6 +1,6 @@
-# Declarative Docker Compose template for 8x A100-SXM4-40GB NV12 (v18c Champion Stack)
+# Declarative Docker Compose template for 8x A100-SXM4-40GB NVSwitch
 #
-# Step 1: Build the 19 lossless patches once:
+# Step 1: Build the read-only SM80 40GB overlays once:
 #   mkdir -p .work/patches .work/state/cache/{hf,triton,inductor}
 #   docker run --rm --entrypoint /usr/bin/python3 \
 #     -v "$(pwd)/scripts/build_patches.py:/build_patches.py:ro" \
@@ -60,7 +60,7 @@ services:
       XDG_CACHE_HOME: "/state/cache"
       TRITON_CACHE_DIR: "/state/cache/triton"
       TORCHINDUCTOR_CACHE_DIR: "/state/cache/inductor"
-      # 40GB Extreme Lossless SM80 Patch Flags (v18c)
+      # 40GB SM80 Lossless Optimization Flags
       VLLM_DSV41_40GB_ZERO_COPY_GEMV: "1"
       VLLM_40GB_TRITON_UNPACK: "1"
       VLLM_40GB_SKIP_TAIL_TEXT: "1"

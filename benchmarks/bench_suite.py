@@ -232,7 +232,7 @@ def run_group(
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="DeepSeek-V4.1-Flash 8x A100-40GB benchmark suite")
+    ap = argparse.ArgumentParser(description="DeepSeek-V4.1-Flash-1214 SM80 benchmark suite")
     ap.add_argument("--base-url", default=os.environ.get("BASE_URL", "http://127.0.0.1:8005"))
     ap.add_argument("--api-key", default=os.environ.get("API_KEY", ""))
     ap.add_argument("--model", default="DeepSeek-V4.1-Flash")

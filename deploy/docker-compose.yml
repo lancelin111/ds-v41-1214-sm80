@@ -1,6 +1,6 @@
-# Declarative Docker Compose template for 8x A100-SXM4-40GB NVSwitch
+# Declarative Docker Compose template for SM80 (8x A100/A800 40GB NVSwitch, DeepSeek-V4.1-Flash-1214)
 #
-# Step 1: Build the read-only SM80 40GB overlays once:
+# Step 1: Build the read-only SM80 overlays once:
 #   mkdir -p .work/patches .work/state/cache/{hf,triton,inductor}
 #   docker run --rm --entrypoint /usr/bin/python3 \
 #     -v "$(pwd)/scripts/build_patches.py:/build_patches.py:ro" \
@@ -15,7 +15,7 @@
 services:
   deepseek-v41-flash:
     image: ${IMAGE:-lazymio/vllm-backport:latest-sm80}
-    container_name: ${CONTAINER_NAME:-dsv41-a100-40g}
+    container_name: ${CONTAINER_NAME:-ds-v41-1214-sm80}
     restart: unless-stopped
     network_mode: host
     ipc: host
@@ -126,7 +126,7 @@ services:
       - --api-key
       - "${API_KEY:-sk-change-me}"
       - --tensor-parallel-size
-      - "8"
+      - "${TP_SIZE:-8}"
       - --data-parallel-size
       - "1"
       - --enable-expert-parallel

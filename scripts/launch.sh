@@ -1,63 +1,85 @@
 #!/usr/bin/env bash
-# Turnkey 8x NVIDIA A100-SXM4-40GB NVSwitch launcher for DeepSeek-V4.1-Flash
-#
-# Features:
-#   - Declarative read-only SM80 40GB overlays auto-built & SHA256-verified from the base image
-#   - Native MXFP4 (MoE) + MXFP8 (Dense/Attn) + BF16 (ViT/Router) weights (zero extra weight quant)
-#   - 256K max context (341K physical KV pool via nvfp4_ds_mla) + 24 MiB streaming Native Vision
-#   - DSpark K=5 speculative decoding with SM80 CuTe DSL ShardedMarkovSampling (full probabilistic)
-#   - Dual-protocol OpenAI (/v1/chat/completions) + Native Anthropic (/v1/messages) for Claude Code
+# Turnkey SM80 (NVIDIA A100 / A800 / CMP 170HX) launcher for DeepSeek-V4.1-Flash-1214
 #
 # Quickstart:
-#   MODEL_DIR=/models/DeepSeek-V4.1-Flash API_KEY=sk-your-key bash scripts/launch.sh
+#   # 8x A100/A800 SXM4 40GB (NVSwitch):
+#   MODEL_DIR=/models/DeepSeek-V4.1-Flash-1214 API_KEY=sk-your-key bash scripts/launch.sh
 #
-# Profiles (PROFILE env or $1):
-#   mm    (default) Full multimodal (Native Vision + 256K context + DSpark K=5)
-#   text            Text-only (--language-model-only) for maximum KV headroom
+#   # 4x CMP 170HX 64G/80G or PCIe SM80 cards (no NVSwitch):
+#   TP_SIZE=4 INTERCONNECT=pcie MODEL_DIR=/models/DeepSeek-V4.1-Flash-1214 API_KEY=sk-your-key bash scripts/launch.sh
+#
+#   # 8x CMP 170HX / A100-PCIe 40GB:
+#   TP_SIZE=8 INTERCONNECT=pcie MODEL_DIR=/models/DeepSeek-V4.1-Flash-1214 API_KEY=sk-your-key bash scripts/launch.sh
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-PROFILE="${1:-${PROFILE:-mm}}"
+PROFILE="${1:-${PROFILE:-mm}}"                     # mm (default, Vision + Text) | text (--language-model-only)
 IMAGE="${IMAGE:-lazymio/vllm-backport:latest-sm80}"
 MODEL_DIR="${MODEL_DIR:-}"
 WORK_DIR="${WORK_DIR:-${REPO_ROOT}/.work}"
 PATCH_DIR="${PATCH_DIR:-${WORK_DIR}/patches}"
 STATE_DIR="${STATE_DIR:-${WORK_DIR}/state}"
-CONTAINER_NAME="${CONTAINER_NAME:-dsv41-a100-40g}"
+CONTAINER_NAME="${CONTAINER_NAME:-ds-v41-1214-sm80}"
 API_HOST="${API_HOST:-0.0.0.0}"
 API_PORT="${API_PORT:-8005}"
 API_KEY="${API_KEY:-}"
 RESTART_POLICY="${RESTART_POLICY:-unless-stopped}"
 
-# Served model aliases (0 extra VRAM, shared KV pool):
-#   - DeepSeek-V4.1-Flash / claude-opus-4-6 / claude-sonnet-4-6 : full thinking & coding
-#   - DeepSeek-V4.1-Flash-Fast / claude-haiku-4-5-20251001      : auto non-thinking fast Explore
+# Hardware Topology (SM80 family: A100 / A800 / CMP 170HX)
+TP_SIZE="${TP_SIZE:-8}"                            # 8 (8x 40GB A100/A800/170HX) | 4 (4x 64GB/80GB 170HX/A100)
+GPU_DEVICES="${GPU_DEVICES:-all}"                  # docker --gpus value: all | '"device=0,1,2,3"'
+INTERCONNECT="${INTERCONNECT:-nvlink}"             # nvlink (SXM NVSwitch) | pcie (CMP 170HX / PCIe cards)
+
+# Served model aliases (0 extra VRAM, shared KV pool)
 SERVED_MODEL_NAMES="${SERVED_MODEL_NAMES:-DeepSeek-V4.1-Flash DeepSeek-V4.1-Flash-Fast claude-opus-4-6 claude-sonnet-4-6 claude-haiku-4-5-20251001}"
 
-# Verified 8x A100-SXM4-40GB NVSwitch Defaults
+# Serving & Memory Defaults
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-262144}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-4}"
 MAX_BATCHED_TOKENS="${MAX_BATCHED_TOKENS:-1536}"
 MAX_LOGPROBS="${MAX_LOGPROBS:-0}"
-KV_DTYPE="${KV_DTYPE:-nvfp4_ds_mla}"              # Use fp8_ds_mla for FP8 KV (~170K-190K pool)
-GPU_UTIL="${GPU_UTIL:-auto}"                      # auto -> extensible KV cache auto-sizing
+KV_DTYPE="${KV_DTYPE:-nvfp4_ds_mla}"              # nvfp4_ds_mla (256K) | fp8_ds_mla (128K FP8 KV)
+GPU_UTIL="${GPU_UTIL:-auto}"
 KV_CACHE_MEM="${KV_CACHE_MEM:-}"
-DSPARK_K="${DSPARK_K:-5}"                         # Set 0 to disable speculative decoding
+DSPARK_K="${DSPARK_K:-5}"                         # 0 disables speculative decoding
 DRAFT_SAMPLE="${DRAFT_SAMPLE:-probabilistic}"     # probabilistic | greedy
-CUSTOM_ALLREDUCE="${CUSTOM_ALLREDUCE:-auto}"      # auto | off
 DECODE_CG_SIZES="${DECODE_CG_SIZES:-[1,2,4]}"
 PROMPT_TOKENS_DETAILS="${PROMPT_TOKENS_DETAILS:-1}"
 LONG_PREFILL_THRESHOLD="${LONG_PREFILL_THRESHOLD:-0}"
 CACHE_AWARE_WINDOW="${CACHE_AWARE_WINDOW:-8}"
-NCCL_CHANNELS="${NCCL_CHANNELS:-2}"
-NCCL_BUFFSIZE="${NCCL_BUFFSIZE:-524288}"
-TUNE_HOST="${TUNE_HOST:-1}"                       # Lock A100 clocks to 1410 MHz & set THP madvise
+TUNE_HOST="${TUNE_HOST:-1}"
 FORCE_REBUILD_PATCHES="${FORCE_REBUILD_PATCHES:-0}"
 
-# 40GB SM80 Lossless Optimization Flags
+# Derive interconnect-safe defaults unless explicitly overridden by caller
+if [[ "${INTERCONNECT}" == "pcie" ]]; then
+  CUSTOM_ALLREDUCE="${CUSTOM_ALLREDUCE:-off}"
+  EP8_AMPERE_AR="${EP8_AMPERE_AR:-0}"
+  SHARDED_MARKOV="${SHARDED_MARKOV:-0}"
+  SHARD_MARKOV_W2="${SHARD_MARKOV_W2:-0}"
+  SHARD_WQA_WKV="${SHARD_WQA_WKV:-0}"
+  SHARD_GATE="${SHARD_GATE:-0}"
+  NCCL_P2P_LEVEL="${NCCL_P2P_LEVEL:-SYS}"
+  NCCL_CHANNELS="${NCCL_CHANNELS:-4}"
+  NCCL_BUFFSIZE="${NCCL_BUFFSIZE:-2097152}"
+elif [[ "${INTERCONNECT}" == "nvlink" ]]; then
+  CUSTOM_ALLREDUCE="${CUSTOM_ALLREDUCE:-auto}"
+  EP8_AMPERE_AR="${EP8_AMPERE_AR:-1}"
+  SHARDED_MARKOV="${SHARDED_MARKOV:-1}"
+  SHARD_MARKOV_W2="${SHARD_MARKOV_W2:-1}"
+  SHARD_WQA_WKV="${SHARD_WQA_WKV:-1}"
+  SHARD_GATE="${SHARD_GATE:-1}"
+  NCCL_P2P_LEVEL="${NCCL_P2P_LEVEL:-NVL}"
+  NCCL_CHANNELS="${NCCL_CHANNELS:-2}"
+  NCCL_BUFFSIZE="${NCCL_BUFFSIZE:-524288}"
+else
+  echo "[ABORT] Unknown INTERCONNECT='${INTERCONNECT}'. Use 'nvlink' or 'pcie'."
+  exit 2
+fi
+
+# SM80 Low-VRAM Lossless Feature Flags
 ZERO_COPY_GEMV="${ZERO_COPY_GEMV:-1}"
 TRITON_UNPACK="${TRITON_UNPACK:-1}"
 SKIP_TAIL_TEXT="${SKIP_TAIL_TEXT:-1}"
@@ -65,14 +87,9 @@ ENGRAM_CHUNK="${ENGRAM_CHUNK:-256}"
 DSPARK_CHUNK="${DSPARK_CHUNK:-256}"
 KEEP_MARLIN_MXFP8="${KEEP_MARLIN_MXFP8:-0}"
 UVA_EMBED="${UVA_EMBED:-1}"
-SHARD_WQA_WKV="${SHARD_WQA_WKV:-1}"
-SHARD_GATE="${SHARD_GATE:-1}"
 MXFP8_WOA="${MXFP8_WOA:-1}"
 FUSED_WOA_GEMV="${FUSED_WOA_GEMV:-1}"
-SHARDED_MARKOV="${SHARDED_MARKOV:-1}"
-SHARD_MARKOV_W2="${SHARD_MARKOV_W2:-1}"
 MXFP8_DEQUANT_AT_LOAD="${MXFP8_DEQUANT_AT_LOAD:-0}"
-EP8_AMPERE_AR="${EP8_AMPERE_AR:-1}"
 LAMPORT_MAX_ROWS="${LAMPORT_MAX_ROWS:-24}"
 INDEXER_LOGITS_MB="${INDEXER_LOGITS_MB:-64}"
 KV_MARGIN_MB="${KV_MARGIN_MB:-96}"
@@ -82,7 +99,7 @@ NON_TORCH_MB="${NON_TORCH_MB:-64}"
 # 1. Validate inputs
 if [[ -z "${MODEL_DIR}" ]]; then
   echo "[ABORT] MODEL_DIR is required. Example:"
-  echo "  MODEL_DIR=/models/DeepSeek-V4.1-Flash API_KEY=sk-your-key bash scripts/launch.sh"
+  echo "  MODEL_DIR=/models/DeepSeek-V4.1-Flash-1214 API_KEY=sk-your-key bash scripts/launch.sh"
   exit 1
 fi
 if [[ ! -d "${MODEL_DIR}" || ! -f "${MODEL_DIR}/config.json" ]]; then
@@ -95,18 +112,20 @@ if [[ "${shard_count}" -eq 0 ]]; then
   exit 1
 fi
 
-# 2. Guard against GPU collision with running workloads
-active_gpu_pids="$(nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader 2>/dev/null || true)"
-if [[ -n "${active_gpu_pids}" ]]; then
-  echo "[ABORT] GPUs are currently occupied by other compute processes:"
-  echo "${active_gpu_pids}"
-  echo "Stop existing GPU workloads first (or run scripts/stop.sh if restarting ${CONTAINER_NAME})."
-  exit 1
+# 2. Guard against GPU collision when using all GPUs
+if [[ "${GPU_DEVICES}" == "all" ]]; then
+  active_gpu_pids="$(nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader 2>/dev/null || true)"
+  if [[ -n "${active_gpu_pids}" ]]; then
+    echo "[ABORT] GPUs are currently occupied by other compute processes:"
+    echo "${active_gpu_pids}"
+    echo "Stop existing GPU workloads first (or set GPU_DEVICES='device=...' / run scripts/stop.sh)."
+    exit 1
+  fi
 fi
 
 mkdir -p "${PATCH_DIR}" "${STATE_DIR}/cache/hf" "${STATE_DIR}/cache/triton" "${STATE_DIR}/cache/inductor"
 
-# 3. Auto-build / verify read-only SM80 40GB overlays against the base image
+# 3. Auto-build / verify read-only SM80 overlays against the base image
 BUILDER_SHA="$(sha256sum "${SCRIPT_DIR}/build_patches.py" | awk '{print $1}')"
 NEED_BUILD="${FORCE_REBUILD_PATCHES}"
 if [[ ! -f "${PATCH_DIR}/manifest.json" ]]; then
@@ -116,7 +135,7 @@ elif ! grep -q "\"builder_sha256\": \"${BUILDER_SHA}\"" "${PATCH_DIR}/manifest.j
 fi
 
 if [[ "${NEED_BUILD}" == "1" ]]; then
-  echo "[INFO] Building & verifying lossless 40GB SM80 overlays from ${IMAGE}..."
+  echo "[INFO] Building & verifying lossless SM80 overlays from ${IMAGE}..."
   docker run --rm \
     --security-opt seccomp=unconfined \
     --security-opt label=disable \
@@ -125,12 +144,12 @@ if [[ "${NEED_BUILD}" == "1" ]]; then
     -v "${PATCH_DIR}:/out" \
     "${IMAGE}" /build_patches.py --out-dir /out
 else
-  echo "[INFO] Reusing verified SM80 40GB overlays in ${PATCH_DIR} (builder sha256 matches)."
+  echo "[INFO] Reusing verified SM80 overlays in ${PATCH_DIR} (builder sha256 matches)."
 fi
 
-# 4. Safe host-level SM80 tuning (optional, best-effort)
+# 4. Safe host-level SM80 tuning (best-effort; skipped gracefully on cards/drivers that disallow clock lock)
 if [[ "${TUNE_HOST}" == "1" ]]; then
-  echo "[INFO] Applying SM80 host tuning (1410 MHz clock lock + THP madvise)..."
+  echo "[INFO] Applying host tuning (persistence mode, max app clocks if supported, THP madvise)..."
   nvidia-smi -pm 1 >/dev/null 2>&1 || true
   nvidia-smi -ac 1215,1410 >/dev/null 2>&1 || true
   nvidia-smi -lgc 1410,1410 >/dev/null 2>&1 || true
@@ -210,8 +229,8 @@ read -r -a SERVED_NAMES_ARR <<< "${SERVED_MODEL_NAMES}"
 # Remove stopped container with same name if present
 docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
 
-echo "[INFO] Launching ${CONTAINER_NAME} (profile=${PROFILE}) on ${API_HOST}:${API_PORT}"
-echo "       Image=${IMAGE} | Shards=${shard_count} | TP=8 EP=8 DP=1 | KV=${KV_DTYPE}"
+echo "[INFO] Launching ${CONTAINER_NAME} (profile=${PROFILE}, interconnect=${INTERCONNECT}) on ${API_HOST}:${API_PORT}"
+echo "       Image=${IMAGE} | Shards=${shard_count} | TP=${TP_SIZE} EP=${TP_SIZE} DP=1 | KV=${KV_DTYPE}"
 echo "       MaxLen=${MAX_MODEL_LEN} | MaxSeqs=${MAX_NUM_SEQS} | MaxBatched=${MAX_BATCHED_TOKENS} | DSpark k=${DSPARK_K} (${DRAFT_SAMPLE})"
 if [[ -z "${API_KEY}" ]]; then
   echo "[WARN] API_KEY is empty — API endpoints will be served without authentication."
@@ -222,7 +241,7 @@ docker run -d \
   --restart "${RESTART_POLICY}" \
   --security-opt seccomp=unconfined \
   --security-opt label=disable \
-  --gpus all \
+  --gpus "${GPU_DEVICES}" \
   --ipc=host \
   --shm-size=64g \
   --network=host \
@@ -240,7 +259,7 @@ docker run -d \
   -e PYTHONDONTWRITEBYTECODE=1 \
   -e TOKENIZERS_PARALLELISM=false \
   -e NCCL_IB_DISABLE=1 \
-  -e NCCL_P2P_LEVEL=NVL \
+  -e "NCCL_P2P_LEVEL=${NCCL_P2P_LEVEL}" \
   -e "NCCL_BUFFSIZE=${NCCL_BUFFSIZE}" \
   -e "NCCL_MAX_NCHANNELS=${NCCL_CHANNELS}" \
   -e NCCL_CUMEM_ENABLE=0 \
@@ -285,7 +304,7 @@ docker run -d \
     --served-model-name "${SERVED_NAMES_ARR[@]}" \
     --host "${API_HOST}" \
     --port "${API_PORT}" \
-    --tensor-parallel-size 8 \
+    --tensor-parallel-size "${TP_SIZE}" \
     --data-parallel-size 1 \
     --enable-expert-parallel \
     --all2all-backend allgather_reducescatter \

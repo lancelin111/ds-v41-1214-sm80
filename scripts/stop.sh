@@ -2,7 +2,7 @@
 # Gracefully stop and remove the DeepSeek-V4.1-Flash container.
 set -euo pipefail
 
-CONTAINER_NAME="${CONTAINER_NAME:-dsv41-a100-40g}"
+CONTAINER_NAME="${CONTAINER_NAME:-ds-v41-1214-sm80}"
 
 if docker ps -a --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
   echo "[INFO] Stopping ${CONTAINER_NAME}..."

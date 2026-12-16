@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end smoke verification for DeepSeek-V4.1-Flash 8x A100-40GB.
+"""End-to-end smoke verification for DeepSeek-V4.1-Flash-1214 on SM80 GPUs.
 
 Checks:
   1. Open `/health` and dual-protocol API-key enforcement (401 without key when enabled)

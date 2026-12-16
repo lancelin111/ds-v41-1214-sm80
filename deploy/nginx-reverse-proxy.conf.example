@@ -1,0 +1,50 @@
+# Standalone SSE-safe Nginx reverse proxy template (for exposing an isolated GPU node)
+# Preserves Authorization, x-api-key, anthropic-version, and zero-buffering SSE streaming
+# while allowing large 256K prompts and base64 multimodal image payloads (up to 256 MB).
+#
+# Replace `<GPU_NODE_IP>` and `<LISTEN_PORT>`, then start with:
+#   nginx -t -c /path/to/dsv41proxy.conf && nginx -c /path/to/dsv41proxy.conf
+
+pid /var/run/dsv41proxy.pid;
+worker_processes 2;
+error_log /var/log/nginx/dsv41proxy_error.log warn;
+
+events {
+    worker_connections 4096;
+}
+
+http {
+    access_log /var/log/nginx/dsv41proxy_access.log;
+    tcp_nodelay on;
+    keepalive_timeout 650s;
+    keepalive_requests 100000;
+
+    client_max_body_size 256m;
+    client_body_buffer_size 32m;
+
+    upstream dsv41_backend {
+        server <GPU_NODE_IP>:8005 max_fails=0;
+        keepalive 32;
+    }
+
+    server {
+        listen <LISTEN_PORT>;
+        server_name _;
+
+        location / {
+            proxy_pass http://dsv41_backend;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header Connection "";
+            proxy_buffering off;
+            proxy_request_buffering off;
+            proxy_cache off;
+            chunked_transfer_encoding on;
+            proxy_connect_timeout 30s;
+            proxy_read_timeout 1800s;
+            proxy_send_timeout 1800s;
+        }
+    }
+}

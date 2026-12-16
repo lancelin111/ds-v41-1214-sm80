@@ -1,0 +1,20 @@
+# Runtime & generated artifacts
+.work/
+patches/
+state/
+*.orig
+*.log
+*.pid
+.env
+.env.local
+
+# Python caches
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

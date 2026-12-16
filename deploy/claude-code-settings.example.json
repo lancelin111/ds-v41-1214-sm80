@@ -1,0 +1,10 @@
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:8005",
+    "ANTHROPIC_AUTH_TOKEN": "sk-your-api-key",
+    "ANTHROPIC_MODEL": "DeepSeek-V4.1-Flash",
+    "ANTHROPIC_SMALL_FAST_MODEL": "DeepSeek-V4.1-Flash-Fast",
+    "API_TIMEOUT_MS": "600000",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+  }
+}

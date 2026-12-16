@@ -1,0 +1,169 @@
+# Declarative Docker Compose template for 8x A100-SXM4-40GB NV12 (v18c Champion Stack)
+#
+# Step 1: Build the 19 lossless patches once:
+#   mkdir -p .work/patches .work/state/cache/{hf,triton,inductor}
+#   docker run --rm --entrypoint /usr/bin/python3 \
+#     -v "$(pwd)/scripts/build_patches.py:/build_patches.py:ro" \
+#     -v "$(pwd)/.work/patches:/out" \
+#     lazymio/vllm-backport:latest-sm80 /build_patches.py --out-dir /out
+#
+# Step 2: Launch:
+#   MODEL_DIR=/models/DeepSeek-V4.1-Flash API_KEY=sk-your-key docker compose -f deploy/docker-compose.yml up -d
+#
+# Note: For zero-step automatic patch build + host GPU clock lock, prefer `bash scripts/launch.sh`.
+
+services:
+  deepseek-v41-flash:
+    image: ${IMAGE:-lazymio/vllm-backport:latest-sm80}
+    container_name: ${CONTAINER_NAME:-dsv41-a100-40g}
+    restart: unless-stopped
+    network_mode: host
+    ipc: host
+    shm_size: 64g
+    security_opt:
+      - seccomp=unconfined
+      - label=disable
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      stack:
+        soft: 67108864
+        hard: 67108864
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    environment:
+      VLLM_ENABLE_CUDA_COMPATIBILITY: "1"
+      CUDA_MODULE_LOADING: "LAZY"
+      PYTORCH_CUDA_ALLOC_CONF: "expandable_segments:True"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      HF_DATASETS_OFFLINE: "1"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      VLLM_NO_USAGE_STATS: "1"
+      DO_NOT_TRACK: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      NCCL_IB_DISABLE: "1"
+      NCCL_P2P_LEVEL: "NVL"
+      NCCL_BUFFSIZE: "524288"
+      NCCL_MAX_NCHANNELS: "2"
+      NCCL_CUMEM_ENABLE: "0"
+      NCCL_SOCKET_IFNAME: "lo"
+      GLOO_SOCKET_IFNAME: "lo"
+      HF_HOME: "/state/cache/hf"
+      XDG_CACHE_HOME: "/state/cache"
+      TRITON_CACHE_DIR: "/state/cache/triton"
+      TORCHINDUCTOR_CACHE_DIR: "/state/cache/inductor"
+      # 40GB Extreme Lossless SM80 Patch Flags (v18c)
+      VLLM_DSV41_40GB_ZERO_COPY_GEMV: "1"
+      VLLM_40GB_TRITON_UNPACK: "1"
+      VLLM_40GB_SKIP_TAIL_TEXT: "1"
+      VLLM_40GB_ENGRAM_CHUNK: "256"
+      VLLM_40GB_DSPARK_CHUNK: "256"
+      VLLM_DSV41_40GB_KEEP_MARLIN_MXFP8: "0"
+      VLLM_DSV41_40GB_STREAM_VISION: "1"
+      VLLM_40GB_UVA_EMBED: "1"
+      VLLM_40GB_SHARD_WQA_WKV: "1"
+      VLLM_40GB_SHARD_GATE: "1"
+      VLLM_40GB_MXFP8_WOA: "1"
+      VLLM_40GB_FUSED_WOA_GEMV: "1"
+      VLLM_40GB_SHARDED_MARKOV: "1"
+      VLLM_40GB_SHARD_MARKOV_W2: "1"
+      VLLM_MXFP8_EMULATION_DEQUANT_AT_LOAD: "0"
+      VLLM_40GB_EP8_AMPERE_AR: "1"
+      VLLM_40GB_LAMPORT_MAX_ROWS: "24"
+      VLLM_SPARSE_INDEXER_MAX_LOGITS_MB: "64"
+      VLLM_40GB_KV_MARGIN_MB: "96"
+      VLLM_40GB_KV_MARGIN_FRAC: "0.25"
+      VLLM_40GB_NON_TORCH_MB: "64"
+      VLLM_MARLIN_USE_ATOMIC_ADD: "1"
+      VLLM_USE_BREAKABLE_CUDAGRAPH: "1"
+      VLLM_DSPARK_FUSED_MARKOV: "1"
+      VLLM_DISABLE_SHARED_EXPERTS_STREAM: "0"
+    volumes:
+      - ${MODEL_DIR:?Set MODEL_DIR to your local DeepSeek-V4.1-Flash checkpoint}:/models/DeepSeek-V4.1-Flash:ro
+      - ../.work/state:/state
+      - ../.work/patches/quantization.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/nvidia/quantization.py:ro
+      - ../.work/patches/marlin_utils_fp4.py:/usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/quantization/utils/marlin_utils_fp4.py:ro
+      - ../.work/patches/vl_model.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/nvidia/vl_model.py:ro
+      - ../.work/patches/extensible_kv_cache.py:/usr/local/lib/python3.12/dist-packages/vllm/v1/worker/extensible_kv_cache.py:ro
+      - ../.work/patches/mhc.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/nvidia/ops/mhc.py:ro
+      - ../.work/patches/all_reduce.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/all_reduce.py:ro
+      - ../.work/patches/attention.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/attention.py:ro
+      - ../.work/patches/model.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/nvidia/model.py:ro
+      - ../.work/patches/ampere_attention.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/nvidia/specialized_decode/ampere/attention.py:ro
+      - ../.work/patches/dspark.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/nvidia/dspark.py:ro
+      - ../.work/patches/model_state.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/nvidia/model_state.py:ro
+      - ../.work/patches/engram.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/common/engram.py:ro
+      - ../.work/patches/dflash_speculator.py:/usr/local/lib/python3.12/dist-packages/vllm/v1/worker/gpu/spec_decode/dflash/speculator.py:ro
+      - ../.work/patches/marlin_moe.py:/usr/local/lib/python3.12/dist-packages/vllm/model_executor/layers/fused_moe/experts/marlin_moe.py:ro
+      - ../.work/patches/authenticate.py:/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/serve/middleware/authenticate.py:ro
+      - ../.work/patches/deepseek_v41_encoding.py:/usr/local/lib/python3.12/dist-packages/vllm/tokenizers/deepseek_v41_encoding.py:ro
+      - ../.work/patches/anthropic_serving.py:/usr/local/lib/python3.12/dist-packages/vllm/entrypoints/anthropic/serving.py:ro
+      - ../.work/patches/sharded_markov.py:/usr/local/lib/python3.12/dist-packages/vllm/models/deepseek_v41/nvidia/specialized_decode/sampling/sharded_markov.py:ro
+      - ../.work/patches/dspark_utils.py:/usr/local/lib/python3.12/dist-packages/vllm/v1/worker/gpu/spec_decode/dspark/utils.py:ro
+    entrypoint: ["/usr/bin/env", "-u", "NCCL_ALGO", "-u", "NCCL_PROTO"]
+    command:
+      - vllm
+      - serve
+      - /models/DeepSeek-V4.1-Flash
+      - --served-model-name
+      - DeepSeek-V4.1-Flash
+      - DeepSeek-V4.1-Flash-Fast
+      - claude-opus-4-6
+      - claude-sonnet-4-6
+      - claude-haiku-4-5-20251001
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "${API_PORT:-8005}"
+      - --api-key
+      - "${API_KEY:-sk-change-me}"
+      - --tensor-parallel-size
+      - "8"
+      - --data-parallel-size
+      - "1"
+      - --enable-expert-parallel
+      - --all2all-backend
+      - allgather_reducescatter
+      - --max-model-len
+      - "${MAX_MODEL_LEN:-262144}"
+      - --max-num-seqs
+      - "${MAX_NUM_SEQS:-4}"
+      - --max-num-batched-tokens
+      - "${MAX_BATCHED_TOKENS:-1536}"
+      - --max-logprobs
+      - "0"
+      - --kv-cache-dtype
+      - "${KV_DTYPE:-nvfp4_ds_mla}"
+      - --engram-config
+      - '{"cpu_offload": true, "use_thp": false}'
+      - --enable-prefix-caching
+      - --enable-chunked-prefill
+      - --enable-prompt-tokens-details
+      - --cache-aware-admission-window
+      - "8"
+      - --tokenizer-mode
+      - deepseek_v41
+      - --tool-call-parser
+      - deepseek_v41
+      - --reasoning-parser
+      - deepseek_v41
+      - --enable-auto-tool-choice
+      - --generation-config
+      - vllm
+      - --limit-mm-per-prompt
+      - '{"image": 8}'
+      - --disable-chunked-mm-input
+      - --hf-overrides
+      - '{"vision_max_n_token": 1020}'
+      - --speculative-config
+      - '{"method":"dspark","num_speculative_tokens":5,"draft_sample_method":"probabilistic","rejection_sample_method":"standard","use_local_argmax_reduction":false,"enable_adaptive_verification":false}'
+      - --compilation-config
+      - '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_decoder_replay":false,"decode_cudagraph_capture_request_sizes":[1,2,4],"prefill_cudagraph_capture_token_sizes":[]}'
